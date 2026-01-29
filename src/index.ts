@@ -58,6 +58,10 @@ function printHelp(): void {
   console.log(`
 Great Books Seminar Simulator
 
+A multi-agent AI system that simulates a Great Books seminar discussion.
+Multiple Claude Code instances with distinct personalities engage in
+thoughtful dialogue around a shared text.
+
 Usage: npm run dev [options]
 
 Options:
@@ -72,8 +76,8 @@ Options:
 Configuration:
   You can also configure the seminar via config.json in the project root.
 
-Environment:
-  ANTHROPIC_API_KEY must be set in your environment.
+Prerequisites:
+  Claude Code CLI must be installed and authenticated.
 
 Examples:
   npm run dev
@@ -83,13 +87,6 @@ Examples:
 }
 
 async function main(): Promise<void> {
-  // Check for API key
-  if (!process.env.ANTHROPIC_API_KEY) {
-    console.error('Error: ANTHROPIC_API_KEY environment variable is not set.');
-    console.error('Please set it before running the seminar simulator.');
-    process.exit(1);
-  }
-
   // Load config and apply CLI overrides
   const config = await loadConfig();
   const overrides = parseArgs();

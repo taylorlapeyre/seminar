@@ -3,6 +3,7 @@ import type {
   PhilosophicalLeaning,
   AcademicBackground,
   AgentProfile,
+  ConversationalStyle,
 } from '../types/index.js';
 
 const PHILOSOPHICAL_LEANINGS: PhilosophicalLeaning[] = [
@@ -30,6 +31,14 @@ const ACADEMIC_BACKGROUNDS: AcademicBackground[] = [
   'arts',
 ];
 
+const CONVERSATIONAL_STYLES: ConversationalStyle[] = [
+  'casual',
+  'thoughtful',
+  'direct',
+  'meandering',
+  'provocative',
+];
+
 const NAMES = [
   'Eleanor',
   'Marcus',
@@ -51,7 +60,6 @@ const NAMES = [
 
 // Beta distribution sampling for natural trait clustering
 function betaRandom(alpha: number, beta: number): number {
-  // Using the gamma function approximation for beta distribution
   const gammaAlpha = gammaVariate(alpha);
   const gammaBeta = gammaVariate(beta);
   return gammaAlpha / (gammaAlpha + gammaBeta);
@@ -96,10 +104,6 @@ function normalRandom(): number {
 }
 
 // Generate a trait value using beta distribution
-// alpha and beta parameters control the shape:
-// alpha=beta=2: symmetric, centered around 0.5
-// alpha=2, beta=5: skewed toward lower values
-// alpha=5, beta=2: skewed toward higher values
 function generateTrait(alpha: number = 2, beta: number = 2): number {
   return Math.max(0, Math.min(1, betaRandom(alpha, beta)));
 }
@@ -118,21 +122,33 @@ export class PersonalityGenerator {
   private usedNames: Set<string> = new Set();
 
   generatePersonality(): Personality {
+    // Most people are relatively casual - formality skewed low
+    const formality = generateTrait(1.5, 4);
+
+    // Agreeableness varies but we want some disagreeable people
+    const agreeableness = generateTrait(2, 2);
+
     return {
-      // Core traits - using beta(2,2) for most, which gives natural variation centered at 0.5
-      shyness: generateTrait(2, 2),
-      thoughtfulness: generateTrait(3, 2), // Skewed toward thoughtful (it's a seminar)
+      // Core traits
+      shyness: generateTrait(2, 2.5), // Slightly skewed toward less shy
       assertiveness: generateTrait(2, 2),
-      warmth: generateTrait(3, 2), // Slightly skewed toward warm
-      intellectualHumility: generateTrait(2.5, 2), // Slightly skewed toward humble
+      warmth: generateTrait(2.5, 2), // Slightly warm
+      intellectualHumility: generateTrait(2, 2),
+
+      // Conversational dynamics - these drive naturalness
+      agreeableness,
+      formality,
+      focusedness: generateTrait(2, 2.5), // Slightly unfocused (more tangents)
+      interruptingness: generateTrait(2, 3), // Most people don't interrupt much
 
       // Philosophical leanings (1-3)
       philosophicalLeanings: pickMultiple(PHILOSOPHICAL_LEANINGS, 1, 3),
 
       // Communication style
-      verbosity: generateTrait(2, 2),
+      verbosity: generateTrait(2, 2.5), // Slightly concise
       questionAsking: generateTrait(2, 2),
-      citationFrequency: generateTrait(2.5, 2), // Slightly skewed toward citing (per rules)
+      citationFrequency: generateTrait(2, 3), // Most people don't cite that much
+      conversationalStyle: pickRandom(CONVERSATIONAL_STYLES),
 
       // Background
       academicBackground: pickRandom(ACADEMIC_BACKGROUNDS),
@@ -142,7 +158,6 @@ export class PersonalityGenerator {
   generateName(): string {
     const availableNames = NAMES.filter((n) => !this.usedNames.has(n));
     if (availableNames.length === 0) {
-      // If we've used all names, generate a unique one
       const suffix = this.usedNames.size - NAMES.length + 1;
       return `Participant${suffix}`;
     }
@@ -171,28 +186,29 @@ export class PersonalityGenerator {
 export function describePersonality(p: Personality): string {
   const traits: string[] = [];
 
-  if (p.shyness > 0.7) traits.push('quite shy');
-  else if (p.shyness < 0.3) traits.push('outgoing');
+  if (p.shyness > 0.7) traits.push('reserved');
+  else if (p.shyness < 0.3) traits.push('outspoken');
 
-  if (p.thoughtfulness > 0.7) traits.push('deeply thoughtful');
-  else if (p.thoughtfulness < 0.3) traits.push('spontaneous');
+  if (p.agreeableness < 0.3) traits.push('contrarian');
+  else if (p.agreeableness > 0.7) traits.push('agreeable');
+
+  if (p.formality > 0.7) traits.push('formal');
+  else if (p.formality < 0.3) traits.push('casual');
 
   if (p.assertiveness > 0.7) traits.push('assertive');
-  else if (p.assertiveness < 0.3) traits.push('deferential');
+  else if (p.assertiveness < 0.3) traits.push('tentative');
 
-  if (p.warmth > 0.7) traits.push('warm and supportive');
-  else if (p.warmth < 0.3) traits.push('intellectually detached');
+  if (p.focusedness < 0.3) traits.push('tangential');
+  else if (p.focusedness > 0.7) traits.push('focused');
 
-  if (p.intellectualHumility > 0.7) traits.push('intellectually humble');
-  else if (p.intellectualHumility < 0.3) traits.push('confident in their views');
+  if (p.warmth > 0.7) traits.push('warm');
+  else if (p.warmth < 0.3) traits.push('detached');
 
-  if (p.verbosity > 0.7) traits.push('verbose');
-  else if (p.verbosity < 0.3) traits.push('concise');
-
-  if (p.questionAsking > 0.7) traits.push('Socratic');
+  traits.push(`${p.conversationalStyle} style`);
 
   const background = p.academicBackground.replace('_', ' ');
   const leanings = p.philosophicalLeanings.join(', ').replace(/_/g, ' ');
 
-  return `A ${traits.join(', ')} person with a background in ${background}, drawn to ${leanings} perspectives.`;
+  const traitStr = traits.length > 0 ? traits.join(', ') : 'balanced';
+  return `${traitStr} | background: ${background} | leanings: ${leanings}`;
 }

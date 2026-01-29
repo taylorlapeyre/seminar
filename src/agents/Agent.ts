@@ -1,12 +1,17 @@
-import Anthropic from '@anthropic-ai/sdk';
-import type { AgentProfile, ConversationEntry, Config } from '../types/index.js';
-import { buildSystemPrompt } from '../prompts/systemPrompt.js';
+import type { AgentProfile, ConversationEntry, Config, AgentStance } from '../types/index.js';
+import { buildSystemPrompt, buildStancePrompt } from '../prompts/systemPrompt.js';
+import type { ProcessManager } from '../orchestrator/ProcessManager.js';
 
 export class Agent {
-  private client: Anthropic;
-  private systemPrompt: string;
   public readonly profile: AgentProfile;
+  private systemPrompt: string = '';
+  private processManager: ProcessManager | null = null;
   private config: Config;
+  private seminarRules: string;
+  private workText: string;
+  private otherParticipants: string[];
+  private preamble?: string;
+  private stanceGenerated: boolean = false;
 
   constructor(
     profile: AgentProfile,
@@ -16,69 +21,150 @@ export class Agent {
     config: Config,
     preamble?: string
   ) {
-    this.client = new Anthropic();
     this.profile = profile;
     this.config = config;
-    this.systemPrompt = buildSystemPrompt(profile, seminarRules, workText, otherParticipants, preamble);
+    this.seminarRules = seminarRules;
+    this.workText = workText;
+    this.otherParticipants = otherParticipants;
+    this.preamble = preamble;
   }
 
   get name(): string {
     return this.profile.name;
   }
 
-  async generateResponse(conversationHistory: ConversationEntry[]): Promise<string> {
-    const messages = this.formatConversationForAPI(conversationHistory);
-
-    const response = await this.client.messages.create({
-      model: this.config.model,
-      max_tokens: this.config.maxResponseTokens,
-      system: this.systemPrompt,
-      messages: messages,
-    });
-
-    const content = response.content[0];
-    if (content.type !== 'text') {
-      throw new Error('Unexpected response type from Claude API');
-    }
-
-    return this.postProcessResponse(content.text);
+  /**
+   * Attach this agent to a ProcessManager (called by Orchestrator during initialization)
+   */
+  attachToProcessManager(manager: ProcessManager): void {
+    this.processManager = manager;
   }
 
-  private formatConversationForAPI(
-    history: ConversationEntry[]
-  ): Array<{ role: 'user' | 'assistant'; content: string }> {
-    const messages: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  /**
+   * Generate the agent's stance on the text before the discussion begins.
+   * This gives them a pre-formed opinion and things they want to say.
+   */
+  async generateStance(openingQuestion: string): Promise<AgentStance> {
+    if (!this.processManager) {
+      throw new Error(`Agent ${this.name} not attached to a ProcessManager`);
+    }
 
-    for (const entry of history) {
-      const formattedContent =
-        entry.speaker === 'SILENCE'
-          ? '[A thoughtful pause as participants consider what has been said.]'
-          : `[${entry.speaker}]: ${entry.content}`;
+    const stancePrompt = buildStancePrompt(this.profile, this.workText, openingQuestion);
 
-      // From this agent's perspective, their own messages are "assistant" and others are "user"
-      if (entry.speaker === this.profile.name) {
-        messages.push({ role: 'assistant', content: formattedContent });
-      } else {
-        // Combine consecutive "user" messages to avoid API issues
-        if (messages.length > 0 && messages[messages.length - 1].role === 'user') {
-          messages[messages.length - 1].content += '\n\n' + formattedContent;
-        } else {
-          messages.push({ role: 'user', content: formattedContent });
-        }
+    // Use a one-off call (not the persistent session) to generate stance
+    const response = await this.processManager.sendOneOffMessage(stancePrompt);
+
+    try {
+      // Extract JSON from response (might have markdown code blocks)
+      let jsonStr = response.trim();
+      if (jsonStr.startsWith('```')) {
+        jsonStr = jsonStr.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      }
+
+      const stance = JSON.parse(jsonStr) as AgentStance;
+      this.profile.stance = stance;
+      this.stanceGenerated = true;
+
+      // Now build the full system prompt with the stance
+      this.systemPrompt = buildSystemPrompt(
+        this.profile,
+        this.seminarRules,
+        this.workText,
+        this.otherParticipants,
+        this.preamble
+      );
+
+      // Register with the process manager now that we have the full prompt
+      this.processManager.registerAgent(this.name, this.systemPrompt);
+
+      return stance;
+    } catch (e) {
+      // Fallback stance if parsing fails
+      console.warn(`Failed to parse stance for ${this.name}, using default`);
+      const fallbackStance: AgentStance = {
+        type: 'exploratory',
+        thesis: "I'm still figuring out what I think about this",
+        burningPoint: 'I want to understand the main argument better',
+        textFocus: 'the overall structure and flow',
+      };
+      this.profile.stance = fallbackStance;
+      this.stanceGenerated = true;
+
+      this.systemPrompt = buildSystemPrompt(
+        this.profile,
+        this.seminarRules,
+        this.workText,
+        this.otherParticipants,
+        this.preamble
+      );
+
+      this.processManager.registerAgent(this.name, this.systemPrompt);
+
+      return fallbackStance;
+    }
+  }
+
+  /**
+   * Generate a response to the current conversation state.
+   */
+  async generateResponse(conversationHistory: ConversationEntry[]): Promise<string> {
+    if (!this.processManager) {
+      throw new Error(`Agent ${this.name} not attached to a ProcessManager`);
+    }
+
+    if (!this.stanceGenerated) {
+      throw new Error(`Agent ${this.name} stance not generated - call generateStance first`);
+    }
+
+    // Format the context for this turn
+    const context = this.formatContextForTurn(conversationHistory);
+
+    // Send to Claude Code process and get response
+    const response = await this.processManager.sendMessage(this.name, context);
+
+    // Post-process the response
+    return this.postProcessResponse(response);
+  }
+
+  /**
+   * Format the conversation context for the agent.
+   */
+  private formatContextForTurn(history: ConversationEntry[]): string {
+    // Find where this agent last spoke
+    let lastSpokeIndex = -1;
+    for (let i = history.length - 1; i >= 0; i--) {
+      if (history[i].speaker === this.name) {
+        lastSpokeIndex = i;
+        break;
       }
     }
 
-    // Ensure we end with a user message (the prompt for response)
-    if (messages.length === 0 || messages[messages.length - 1].role === 'assistant') {
-      messages.push({
-        role: 'user',
-        content: 'Please contribute to the discussion.',
-      });
+    // Get messages since then
+    const relevantHistory = history.slice(lastSpokeIndex + 1);
+
+    if (relevantHistory.length === 0) {
+      return "What do you think?";
     }
 
-    return messages;
+    // Format as conversation context
+    const lines: string[] = [];
+
+    for (const entry of relevantHistory) {
+      if (entry.speaker === 'SILENCE') {
+        lines.push('[silence]');
+      } else {
+        lines.push(`${entry.speaker}: ${entry.content}`);
+      }
+    }
+
+    lines.push(`\nYou may speak.`);
+
+    return lines.join('\n');
   }
 
+  /**
+   * Clean up the response from Claude
+   */
   private postProcessResponse(response: string): string {
     let processed = response.trim();
 
@@ -94,9 +180,9 @@ export class Agent {
       processed = processed.slice(1, -1);
     }
 
-    // Truncate overly long responses (monologue prevention)
+    // Less aggressive truncation - let verbosity determine length more naturally
     const sentences = processed.match(/[^.!?]+[.!?]+/g) || [processed];
-    const maxSentences = Math.ceil(8 * (1 + this.profile.personality.verbosity * 0.5));
+    const maxSentences = Math.ceil(6 + this.profile.personality.verbosity * 6);
 
     if (sentences.length > maxSentences) {
       processed = sentences.slice(0, maxSentences).join(' ').trim();

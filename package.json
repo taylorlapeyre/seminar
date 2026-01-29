@@ -1,7 +1,7 @@
 {
   "name": "reading-group",
   "version": "1.0.0",
-  "description": "Great Books Seminar Simulator - Multi-agent AI discussion system",
+  "description": "Great Books Seminar Simulator - Multi-agent AI discussion system using Claude Code",
   "main": "dist/index.js",
   "type": "module",
   "scripts": {
@@ -10,7 +10,6 @@
     "dev": "tsx src/index.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.39.0",
     "pdf-parse": "^1.1.1"
   },
   "devDependencies": {

@@ -1,0 +1,164 @@
+import { spawn } from 'child_process';
+import { randomUUID } from 'crypto';
+
+export interface ClaudeResponse {
+  type: string;
+  subtype: string;
+  is_error: boolean;
+  result: string;
+  session_id: string;
+  duration_ms: number;
+}
+
+export interface AgentProcess {
+  sessionId: string;
+  name: string;
+  systemPrompt: string;
+  initialized: boolean;
+}
+
+export class ProcessManager {
+  private agents: Map<string, AgentProcess> = new Map();
+
+  /**
+   * Register a new agent with a unique session ID and system prompt.
+   * The agent will be initialized on first message.
+   */
+  registerAgent(name: string, systemPrompt: string): string {
+    const sessionId = randomUUID();
+    this.agents.set(name, {
+      sessionId,
+      name,
+      systemPrompt,
+      initialized: false,
+    });
+    return sessionId;
+  }
+
+  /**
+   * Send a one-off message (not part of any session).
+   * Used for stance generation before the main conversation.
+   */
+  async sendOneOffMessage(message: string): Promise<string> {
+    const args = [
+      '-p',
+      '--output-format', 'json',
+      '--model', 'claude-sonnet-4-20250514',
+      '--tools', '',
+      '--no-session-persistence',
+    ];
+
+    const response = await this.executeClaudeCommand(message, args);
+    return response.result;
+  }
+
+  /**
+   * Send a message to an agent and get their response.
+   * Uses --session-id on first call, --resume on subsequent calls.
+   */
+  async sendMessage(agentName: string, message: string): Promise<string> {
+    const agent = this.agents.get(agentName);
+    if (!agent) {
+      throw new Error(`Agent ${agentName} not registered`);
+    }
+
+    const args = this.buildArgs(agent);
+    const response = await this.executeClaudeCommand(message, args);
+
+    // Mark as initialized after first successful call
+    if (!agent.initialized) {
+      agent.initialized = true;
+    }
+
+    return response.result;
+  }
+
+  private buildArgs(agent: AgentProcess): string[] {
+    const args: string[] = [
+      '-p',
+      '--output-format', 'json',
+      '--model', 'claude-sonnet-4-20250514',
+      '--tools', '', // Disable all tools - agents should only respond
+    ];
+
+    if (!agent.initialized) {
+      // First call: use --session-id and --system-prompt
+      args.push('--session-id', agent.sessionId);
+      args.push('--system-prompt', agent.systemPrompt);
+    } else {
+      // Subsequent calls: use --resume
+      args.push('--resume', agent.sessionId);
+    }
+
+    return args;
+  }
+
+  private async executeClaudeCommand(
+    input: string,
+    args: string[]
+  ): Promise<ClaudeResponse> {
+    return new Promise((resolve, reject) => {
+      const proc = spawn('claude', args, {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+
+      let stdout = '';
+      let stderr = '';
+
+      proc.stdout.on('data', (data: Buffer) => {
+        stdout += data.toString();
+      });
+
+      proc.stderr.on('data', (data: Buffer) => {
+        stderr += data.toString();
+      });
+
+      proc.on('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`Claude process exited with code ${code}: ${stderr}`));
+          return;
+        }
+
+        try {
+          const response = JSON.parse(stdout.trim()) as ClaudeResponse;
+          if (response.is_error) {
+            reject(new Error(`Claude returned error: ${response.result}`));
+            return;
+          }
+          resolve(response);
+        } catch (e) {
+          reject(new Error(`Failed to parse Claude response: ${stdout}`));
+        }
+      });
+
+      proc.on('error', (err) => {
+        reject(new Error(`Failed to spawn Claude process: ${err.message}`));
+      });
+
+      // Send input via stdin
+      proc.stdin.write(input);
+      proc.stdin.end();
+    });
+  }
+
+  /**
+   * Get all registered agent names
+   */
+  getAgentNames(): string[] {
+    return Array.from(this.agents.keys());
+  }
+
+  /**
+   * Check if an agent is registered
+   */
+  hasAgent(name: string): boolean {
+    return this.agents.has(name);
+  }
+
+  /**
+   * Clean up resources
+   */
+  async shutdown(): Promise<void> {
+    this.agents.clear();
+  }
+}

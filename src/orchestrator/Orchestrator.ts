@@ -1,6 +1,7 @@
 import { Agent } from '../agents/Agent.js';
 import { AgentFactory } from '../agents/AgentFactory.js';
 import { TurnSelector } from './TurnSelector.js';
+import { ProcessManager } from './ProcessManager.js';
 import { DirectedSpeechDetector } from '../conversation/DirectedSpeechDetector.js';
 import { ConversationDocument } from '../conversation/ConversationDocument.js';
 import { TextProcessor } from '../text/TextProcessor.js';
@@ -10,6 +11,7 @@ import fs from 'fs/promises';
 export class Orchestrator {
   private config: Config;
   private agents: Map<string, Agent> = new Map();
+  private processManager: ProcessManager;
   private turnSelector!: TurnSelector;
   private speechDetector!: DirectedSpeechDetector;
   private conversation: ConversationDocument;
@@ -19,6 +21,7 @@ export class Orchestrator {
     this.config = config;
     this.conversation = new ConversationDocument();
     this.textProcessor = new TextProcessor();
+    this.processManager = new ProcessManager();
   }
 
   async initialize(): Promise<void> {
@@ -61,8 +64,25 @@ export class Orchestrator {
       preamble
     );
 
+    // Attach each agent to the process manager
     for (const agent of agentList) {
+      agent.attachToProcessManager(this.processManager);
       this.agents.set(agent.name, agent);
+    }
+
+    // Generate stances for each agent (this gives them pre-formed opinions)
+    console.log('\nParticipants are reading the text and forming their initial takes...\n');
+    for (const agent of agentList) {
+      try {
+        const stance = await agent.generateStance(this.config.openingQuestion);
+        console.log(`${agent.name}:`);
+        console.log(`  Type: ${stance.type}`);
+        console.log(`  Take: "${stance.thesis}"`);
+        console.log(`  Burning point: "${stance.burningPoint}"`);
+        console.log();
+      } catch (error) {
+        console.error(`Failed to generate stance for ${agent.name}:`, error);
+      }
     }
 
     // Initialize turn selector
@@ -95,6 +115,9 @@ export class Orchestrator {
 
     // Save output
     await this.saveOutput();
+
+    // Cleanup
+    await this.processManager.shutdown();
   }
 
   private async runTurn(turnNumber: number): Promise<void> {

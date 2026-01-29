@@ -1,0 +1,12 @@
+{
+  "agentCount": 4,
+  "maxTurns": 30,
+  "textPath": "./WORK.pdf",
+  "rulesPath": "./RULES.txt",
+  "preamblePath": "./PREAMBLE.txt",
+  "outputDir": "./output",
+  "openingQuestion": "What does the author mean by 'the good life', and how does this conception compare to our modern understanding?",
+  "silenceChance": 0.15,
+  "maxResponseTokens": 500,
+  "model": "claude-sonnet-4-20250514"
+}

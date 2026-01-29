@@ -1,0 +1,4 @@
+WORK.pdf
+output/*
+node_modules
+dist

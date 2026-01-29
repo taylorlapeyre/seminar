@@ -11,7 +11,7 @@ export class Agent {
   private workText: string;
   private otherParticipants: string[];
   private preamble?: string;
-  private stanceGenerated: boolean = false;
+  private initialized: boolean = false;
 
   constructor(
     profile: AgentProfile,
@@ -34,7 +34,7 @@ export class Agent {
   }
 
   /**
-   * Attach this agent to a ProcessManager (called by Orchestrator during initialization)
+   * Attach this agent to a ProcessManager
    */
   attachToProcessManager(manager: ProcessManager): void {
     this.processManager = manager;
@@ -49,59 +49,69 @@ export class Agent {
       throw new Error(`Agent ${this.name} not attached to a ProcessManager`);
     }
 
-    const stancePrompt = buildStancePrompt(this.profile, this.workText, openingQuestion);
-
-    // Use a one-off call (not the persistent session) to generate stance
-    const response = await this.processManager.sendOneOffMessage(stancePrompt);
+    let stance: AgentStance;
 
     try {
+      const stancePrompt = buildStancePrompt(this.profile, this.workText, openingQuestion);
+      const response = await this.processManager.sendOneOffMessage(stancePrompt);
+
       // Extract JSON from response (might have markdown code blocks)
       let jsonStr = response.trim();
       if (jsonStr.startsWith('```')) {
         jsonStr = jsonStr.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
       }
 
-      const stance = JSON.parse(jsonStr) as AgentStance;
-      this.profile.stance = stance;
-      this.stanceGenerated = true;
-
-      // Now build the full system prompt with the stance
-      this.systemPrompt = buildSystemPrompt(
-        this.profile,
-        this.seminarRules,
-        this.workText,
-        this.otherParticipants,
-        this.preamble
-      );
-
-      // Register with the process manager now that we have the full prompt
-      this.processManager.registerAgent(this.name, this.systemPrompt);
-
-      return stance;
+      stance = JSON.parse(jsonStr) as AgentStance;
     } catch (e) {
-      // Fallback stance if parsing fails
-      console.warn(`Failed to parse stance for ${this.name}, using default`);
-      const fallbackStance: AgentStance = {
-        type: 'exploratory',
-        thesis: "I'm still figuring out what I think about this",
-        burningPoint: 'I want to understand the main argument better',
-        textFocus: 'the overall structure and flow',
-      };
-      this.profile.stance = fallbackStance;
-      this.stanceGenerated = true;
-
-      this.systemPrompt = buildSystemPrompt(
-        this.profile,
-        this.seminarRules,
-        this.workText,
-        this.otherParticipants,
-        this.preamble
-      );
-
-      this.processManager.registerAgent(this.name, this.systemPrompt);
-
-      return fallbackStance;
+      // Fallback stance if generation or parsing fails
+      console.warn(`  (Using default stance due to: ${(e as Error).message.substring(0, 50)}...)`);
+      stance = this.generateFallbackStance();
     }
+
+    this.profile.stance = stance;
+
+    // Build the full system prompt with the stance
+    this.systemPrompt = buildSystemPrompt(
+      this.profile,
+      this.seminarRules,
+      this.workText,
+      this.otherParticipants,
+      this.preamble
+    );
+
+    // Register with the process manager now that we have the full prompt
+    this.processManager.registerAgent(this.name, this.systemPrompt);
+    this.initialized = true;
+
+    return stance;
+  }
+
+  /**
+   * Generate a fallback stance based on personality
+   */
+  private generateFallbackStance(): AgentStance {
+    const p = this.profile.personality;
+
+    // Choose type based on personality
+    let type: AgentStance['type'];
+    if (p.agreeableness < 0.3) {
+      type = 'contrarian';
+    } else if (p.agreeableness > 0.7) {
+      type = 'connecting';
+    } else if (p.intellectualHumility > 0.6) {
+      type = 'exploratory';
+    } else if (p.assertiveness > 0.6) {
+      type = 'strong_thesis';
+    } else {
+      type = 'exploratory';
+    }
+
+    return {
+      type,
+      thesis: "I'm still forming my thoughts on this",
+      burningPoint: "I want to understand what the text is really getting at",
+      textFocus: "the overall argument and structure",
+    };
   }
 
   /**
@@ -112,8 +122,8 @@ export class Agent {
       throw new Error(`Agent ${this.name} not attached to a ProcessManager`);
     }
 
-    if (!this.stanceGenerated) {
-      throw new Error(`Agent ${this.name} stance not generated - call generateStance first`);
+    if (!this.initialized) {
+      throw new Error(`Agent ${this.name} not initialized - call generateStance first`);
     }
 
     // Format the context for this turn

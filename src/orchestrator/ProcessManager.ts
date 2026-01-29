@@ -15,6 +15,7 @@ export interface AgentProcess {
   name: string;
   systemPrompt: string;
   initialized: boolean;
+  busy: boolean; // Prevent concurrent calls to same session
 }
 
 export class ProcessManager {
@@ -22,7 +23,6 @@ export class ProcessManager {
 
   /**
    * Register a new agent with a unique session ID and system prompt.
-   * The agent will be initialized on first message.
    */
   registerAgent(name: string, systemPrompt: string): string {
     const sessionId = randomUUID();
@@ -31,6 +31,7 @@ export class ProcessManager {
       name,
       systemPrompt,
       initialized: false,
+      busy: false,
     });
     return sessionId;
   }
@@ -62,15 +63,26 @@ export class ProcessManager {
       throw new Error(`Agent ${agentName} not registered`);
     }
 
-    const args = this.buildArgs(agent);
-    const response = await this.executeClaudeCommand(message, args);
-
-    // Mark as initialized after first successful call
-    if (!agent.initialized) {
-      agent.initialized = true;
+    // Wait if agent is busy (prevents concurrent session access)
+    while (agent.busy) {
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
 
-    return response.result;
+    agent.busy = true;
+
+    try {
+      const args = this.buildArgs(agent);
+      const response = await this.executeClaudeCommand(message, args);
+
+      // Mark as initialized after first successful call
+      if (!agent.initialized) {
+        agent.initialized = true;
+      }
+
+      return response.result;
+    } finally {
+      agent.busy = false;
+    }
   }
 
   private buildArgs(agent: AgentProcess): string[] {
@@ -78,7 +90,7 @@ export class ProcessManager {
       '-p',
       '--output-format', 'json',
       '--model', 'claude-sonnet-4-20250514',
-      '--tools', '', // Disable all tools - agents should only respond
+      '--tools', '', // Disable all tools
     ];
 
     if (!agent.initialized) {
@@ -115,7 +127,7 @@ export class ProcessManager {
 
       proc.on('close', (code) => {
         if (code !== 0) {
-          reject(new Error(`Claude process exited with code ${code}: ${stderr}`));
+          reject(new Error(`Claude process exited with code ${code}: ${stderr.trim()}`));
           return;
         }
 
@@ -127,7 +139,12 @@ export class ProcessManager {
           }
           resolve(response);
         } catch (e) {
-          reject(new Error(`Failed to parse Claude response: ${stdout}`));
+          // If we got some output but can't parse JSON, try to extract useful info
+          if (stdout.trim()) {
+            reject(new Error(`Failed to parse Claude response: ${stdout.substring(0, 200)}`));
+          } else {
+            reject(new Error(`Claude process failed with no output. stderr: ${stderr.trim()}`));
+          }
         }
       });
 
@@ -139,13 +156,6 @@ export class ProcessManager {
       proc.stdin.write(input);
       proc.stdin.end();
     });
-  }
-
-  /**
-   * Get all registered agent names
-   */
-  getAgentNames(): string[] {
-    return Array.from(this.agents.keys());
   }
 
   /**

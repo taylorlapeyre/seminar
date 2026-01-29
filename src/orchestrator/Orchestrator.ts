@@ -31,7 +31,7 @@ export class Orchestrator {
     console.log('Loading seminar rules...');
     const seminarRules = await fs.readFile(this.config.rulesPath, 'utf-8');
 
-    // Load the work text (supports PDF or plain text)
+    // Load the work text
     console.log(`Loading work text from ${this.config.textPath}...`);
     let workText: string;
     try {
@@ -70,19 +70,15 @@ export class Orchestrator {
       this.agents.set(agent.name, agent);
     }
 
-    // Generate stances for each agent (this gives them pre-formed opinions)
+    // Generate stances for each agent sequentially (to avoid rate limits)
     console.log('\nParticipants are reading the text and forming their initial takes...\n');
     for (const agent of agentList) {
-      try {
-        const stance = await agent.generateStance(this.config.openingQuestion);
-        console.log(`${agent.name}:`);
-        console.log(`  Type: ${stance.type}`);
-        console.log(`  Take: "${stance.thesis}"`);
-        console.log(`  Burning point: "${stance.burningPoint}"`);
-        console.log();
-      } catch (error) {
-        console.error(`Failed to generate stance for ${agent.name}:`, error);
-      }
+      const stance = await agent.generateStance(this.config.openingQuestion);
+      console.log(`${agent.name}:`);
+      console.log(`  Type: ${stance.type}`);
+      console.log(`  Take: "${stance.thesis}"`);
+      console.log(`  Wants to say: "${stance.burningPoint}"`);
+      console.log();
     }
 
     // Initialize turn selector
@@ -156,7 +152,8 @@ export class Orchestrator {
 
       console.log(`[${selectedSpeaker}]: ${response}\n`);
     } catch (error) {
-      console.error(`Error generating response for ${selectedSpeaker}:`, error);
+      const errMsg = (error as Error).message;
+      console.error(`Error from ${selectedSpeaker}: ${errMsg.substring(0, 100)}`);
       // On error, record as a silence to keep the conversation going
       this.conversation.addSilence();
       this.turnSelector.recordTurn(null);

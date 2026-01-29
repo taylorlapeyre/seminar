@@ -2,6 +2,7 @@ import { Agent } from '../agents/Agent.js';
 import { AgentFactory } from '../agents/AgentFactory.js';
 import { TurnSelector } from './TurnSelector.js';
 import { ProcessManager } from './ProcessManager.js';
+import { Facilitator } from './Facilitator.js';
 import { DirectedSpeechDetector } from '../conversation/DirectedSpeechDetector.js';
 import { ConversationDocument } from '../conversation/ConversationDocument.js';
 import { TextProcessor } from '../text/TextProcessor.js';
@@ -12,10 +13,12 @@ export class Orchestrator {
   private config: Config;
   private agents: Map<string, Agent> = new Map();
   private processManager: ProcessManager;
+  private facilitator!: Facilitator;
   private turnSelector!: TurnSelector;
   private speechDetector!: DirectedSpeechDetector;
   private conversation: ConversationDocument;
   private textProcessor: TextProcessor;
+  private workText: string = '';
 
   constructor(config: Config) {
     this.config = config;
@@ -33,13 +36,12 @@ export class Orchestrator {
 
     // Load the work text
     console.log(`Loading work text from ${this.config.textPath}...`);
-    let workText: string;
     try {
-      workText = await this.textProcessor.load(this.config.textPath);
-      console.log(`Loaded text: ${workText.length} characters\n`);
+      this.workText = await this.textProcessor.load(this.config.textPath);
+      console.log(`Loaded text: ${this.workText.length} characters\n`);
     } catch (error) {
       console.log('Text file not found or could not be loaded. Using placeholder text.\n');
-      workText = '[The text to be discussed would be loaded here]';
+      this.workText = '[The text to be discussed would be loaded here]';
     }
 
     // Load optional preamble
@@ -59,7 +61,7 @@ export class Orchestrator {
     const agentList = factory.createAgents(
       this.config.agentCount,
       seminarRules,
-      workText,
+      this.workText,
       this.config,
       preamble
     );
@@ -70,7 +72,7 @@ export class Orchestrator {
       this.agents.set(agent.name, agent);
     }
 
-    // Generate stances for each agent sequentially (to avoid rate limits)
+    // Generate stances for each agent
     console.log('\nParticipants are reading the text and forming their initial takes...\n');
     for (const agent of agentList) {
       const stance = await agent.generateStance(this.config.openingQuestion);
@@ -81,13 +83,26 @@ export class Orchestrator {
       console.log();
     }
 
+    // Initialize facilitator
+    const participantNames = agentList.map((a) => a.name);
+    this.facilitator = new Facilitator(
+      this.processManager,
+      participantNames,
+      this.config.openingQuestion,
+      this.workText.substring(0, 5000), // Summary for facilitator context
+      {
+        minTurnsBetweenInterventions: 6,
+        checkInterval: 4,
+      }
+    );
+    await this.facilitator.initialize();
+
     // Initialize turn selector
     const profiles = agentList.map((a) => a.profile);
     this.turnSelector = new TurnSelector(profiles, this.config.silenceChance);
 
     // Initialize speech detector
-    const names = agentList.map((a) => a.name);
-    this.speechDetector = new DirectedSpeechDetector(names);
+    this.speechDetector = new DirectedSpeechDetector(participantNames);
 
     console.log('Initialization complete.\n');
   }
@@ -101,7 +116,23 @@ export class Orchestrator {
 
     // Main discussion loop
     for (let turn = 0; turn < this.config.maxTurns; turn++) {
+      // Check if facilitator should consider intervening
+      if (this.facilitator.shouldConsiderIntervention()) {
+        const action = await this.facilitator.decideIntervention(
+          this.conversation.getHistory()
+        );
+
+        const intervention = this.facilitator.formatIntervention(action);
+        if (intervention) {
+          this.conversation.addFacilitator(intervention);
+          console.log(`[FACILITATOR]: ${intervention}\n`);
+          // Don't count facilitator turn against the turn limit
+          continue;
+        }
+      }
+
       await this.runTurn(turn);
+      this.facilitator.recordTurn();
     }
 
     console.log('\n=== Seminar Discussion Complete ===\n');
@@ -154,7 +185,7 @@ export class Orchestrator {
     } catch (error) {
       const errMsg = (error as Error).message;
       console.error(`Error from ${selectedSpeaker}: ${errMsg.substring(0, 100)}`);
-      // On error, record as a silence to keep the conversation going
+      // On error, record as a silence
       this.conversation.addSilence();
       this.turnSelector.recordTurn(null);
     }

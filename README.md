@@ -86,7 +86,8 @@ reading-group/
 │   ├── orchestrator/
 │   │   ├── Orchestrator.ts           # Main seminar loop
 │   │   ├── TurnSelector.ts           # Speaker selection algorithm
-│   │   └── ProcessManager.ts         # Manages Claude sessions
+│   │   ├── ProcessManager.ts         # Manages Claude sessions
+│   │   └── Facilitator.ts            # AI facilitator for guiding discussion
 │   ├── agents/
 │   │   ├── Agent.ts                  # Agent class (session wrapper)
 │   │   ├── AgentFactory.ts           # Creates agents
@@ -135,6 +136,33 @@ Before the seminar begins, each agent "reads" the text and forms:
 - **Thesis**: Their main take in one sentence
 - **Burning Point**: Something they really want to say
 - **Text Focus**: A passage or idea they keep returning to
+
+## Facilitator
+
+The seminar has an AI facilitator that monitors the conversation and intervenes when necessary. The facilitator is conservative by default - most of the time it stays silent.
+
+### When the Facilitator Intervenes
+
+- **Discussion has stagnated** - Same point circled 3+ times
+- **Confusion needs clearing** - Someone made a point others misunderstand
+- **Topic exhausted** - Rich discussion has run its course, time for a new angle
+- **Drifted from text** - Conversation wandered too far
+
+### When the Facilitator Stays Silent
+
+- Productive exchange happening (even if heated)
+- Someone just asked a good question - let it breathe
+- Participants building on each other's ideas
+- Natural pauses - silence is fine
+
+### Types of Intervention
+
+- **New question** - Opens a fresh angle on the text
+- **Clarification** - Asks a specific participant to elaborate
+- **Redirect to text** - Brings discussion back to the source
+- **Synthesis** - Summarizes and pivots to next topic
+
+The facilitator checks every 4 turns but won't intervene more than once every 6 turns minimum.
 
 ## Turn Selection Algorithm
 

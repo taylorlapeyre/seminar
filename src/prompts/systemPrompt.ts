@@ -188,8 +188,6 @@ Your personality: ${p.agreeableness < 0.4 ? 'skeptical, tends to disagree' : p.a
 The text:
 ${workText}
 
-The opening question for discussion: "${openingQuestion}"
-
 Before the discussion starts, you're forming your initial take.
 
 Respond with a JSON object (and nothing else) with these fields:

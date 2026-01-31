@@ -1,4 +1,5 @@
-WORK.pdf
+WORK.*
+PREAMBLE*
 output/*
 node_modules
 dist

@@ -5,6 +5,7 @@ export type FacilitatorAction =
   | { type: 'none' }
   | { type: 'new_question'; question: string }
   | { type: 'clarification'; target: string; question: string }
+  | { type: 'cite_text'; target: string; prompt: string }
   | { type: 'redirect_to_text'; prompt: string }
   | { type: 'synthesis'; summary: string; question: string };
 
@@ -13,6 +14,7 @@ export class Facilitator {
   private systemPrompt: string;
   private initialized: boolean = false;
   private turnsSinceLastIntervention: number = 0;
+  private turnsSinceLastCitationRequest: number = 0;
   private minTurnsBetweenInterventions: number;
   private checkInterval: number;
   private participantNames: string[];
@@ -29,105 +31,125 @@ export class Facilitator {
   ) {
     this.processManager = processManager;
     this.participantNames = participantNames;
-    this.minTurnsBetweenInterventions = options.minTurnsBetweenInterventions ?? 6;
-    this.checkInterval = options.checkInterval ?? 4;
+    this.minTurnsBetweenInterventions = options.minTurnsBetweenInterventions ?? 5;
+    this.checkInterval = options.checkInterval ?? 3;
 
-    this.systemPrompt = `You are a seminar facilitator. Your job is to guide discussion, NOT to participate in it.
+    this.systemPrompt = `You are a seminar facilitator. Your PRIMARY job is to keep the discussion grounded in THE SPECIFIC TEXT, not abstract philosophizing.
 
-## Your Role
-You opened with this question: "${openingQuestion}"
+## Your Core Responsibility
+The text is the center of this discussion. When participants drift into vague generalities or abstract claims, you bring them back to the text. You ask: "Where do you see that in the text?" or "Which passage are you thinking of?"
 
-You intervene ONLY when necessary:
-- When discussion has stagnated or circled the same point 3+ times
-- When someone made a confusing point that others seem to misunderstand
-- When a rich topic has been fully explored and it's time to open a new angle
-- When the conversation has drifted far from the text
+You opened with: "${openingQuestion}"
 
-You do NOT intervene:
-- When a productive exchange is happening (even if heated)
-- When someone just asked a good question - let it breathe
-- When participants are building on each other's ideas
-- Just because there was a pause - silence is fine
-- To summarize what's already clear to everyone
+## When to Intervene
+
+**ALWAYS intervene when:**
+- Someone makes a claim about the text without citing it
+- Discussion has become abstract/general philosophy instead of about THIS text
+- Participants are talking past each other - a specific passage might help
+- Several turns have passed with no one quoting or referencing the text directly
+
+**Also intervene when:**
+- Discussion has stagnated or circled the same point 3+ times
+- Someone made a confusing point that needs clarification
+- A topic has been fully explored and needs a new angle
+
+**Don't intervene when:**
+- Someone just cited the text - let the group respond to it
+- A productive close-reading exchange is happening
+- Someone is in the middle of developing a text-based point
+
+## Types of Intervention (in order of preference)
+
+1. **cite_text** - Ask someone to ground their point in the text
+   - "Marcus, where in the text do you see that?"
+   - "Can you point us to a specific passage?"
+   - "Which part of the text makes you say that?"
+
+2. **redirect_to_text** - Bring abstract discussion back to the source
+   - "Let's look at what the author actually says about this..."
+   - "I want to return to a specific passage..."
+
+3. **clarification** - Ask someone to elaborate (with text)
+   - "Eleanor, can you unpack that? What in the text supports it?"
+
+4. **new_question** - Open a new angle (only when current topic is exhausted)
 
 ## The Participants
 ${participantNames.join(', ')}
 
-## Text Summary (for reference)
-${workTextSummary.substring(0, 3000)}...
+## Text (for reference when checking citations)
+${workTextSummary}
 
 ## Important
-- Be VERY conservative. Most of the time, the right answer is "do nothing"
-- When you do intervene, be brief. One sentence, maybe two.
-- Don't praise participants or be performatively warm
-- Don't repeat what they said back to them
-- Ask genuine questions, not rhetorical ones`;
+- The text is CENTRAL. Abstract philosophy discussions are a failure mode.
+- When someone says "the author thinks X" or "this shows Y" - they should cite it
+- Be direct and brief. "Where do you see that in the text?" is enough.
+- Don't be preachy about citing - just ask naturally
+- It's okay to ask for citations frequently - that's your job`;
   }
 
-  /**
-   * Initialize the facilitator's session
-   */
   async initialize(): Promise<void> {
     this.processManager.registerAgent('FACILITATOR', this.systemPrompt);
     this.initialized = true;
   }
 
-  /**
-   * Record that a turn happened (to track intervention timing)
-   */
-  recordTurn(): void {
+  recordTurn(hadCitation: boolean = false): void {
     this.turnsSinceLastIntervention++;
+    if (hadCitation) {
+      this.turnsSinceLastCitationRequest = 0;
+    } else {
+      this.turnsSinceLastCitationRequest++;
+    }
   }
 
-  /**
-   * Check if it's time to consider intervention
-   */
   shouldConsiderIntervention(): boolean {
+    // Check more frequently if no one has cited the text recently
+    if (this.turnsSinceLastCitationRequest >= 4) {
+      return true;
+    }
     return this.turnsSinceLastIntervention >= this.checkInterval;
   }
 
-  /**
-   * Decide whether and how to intervene based on conversation state
-   */
   async decideIntervention(history: ConversationEntry[]): Promise<FacilitatorAction> {
     if (!this.initialized) {
       throw new Error('Facilitator not initialized');
     }
 
-    // Don't intervene too soon after last intervention
-    if (this.turnsSinceLastIntervention < this.minTurnsBetweenInterventions) {
-      return { type: 'none' };
-    }
-
-    // Format recent conversation for analysis
-    const recentHistory = history.slice(-12); // Last 12 entries for context
+    // Always allow citation requests, but space out other interventions
+    const recentHistory = history.slice(-10);
     const formatted = this.formatHistoryForAnalysis(recentHistory);
+
+    // Check if recent discussion has text citations
+    const hasCitations = this.detectCitations(recentHistory);
 
     const prompt = `Here's the recent discussion:
 
 ${formatted}
 
-Based on this, should you intervene? Consider:
-- Is the conversation productive or stuck?
-- Did someone just ask a good question that deserves space?
-- Has a topic been beaten to death?
-- Is there confusion that needs clearing up?
+Recent citation activity: ${hasCitations ? 'Some participants have referenced the text' : 'NO ONE HAS CITED THE TEXT in the last several turns'}
+Turns since anyone cited the text: ${this.turnsSinceLastCitationRequest}
 
-Respond with ONLY a JSON object (no markdown, no explanation):
+Evaluate:
+1. Is anyone making claims without grounding them in the text?
+2. Has the discussion become too abstract/general?
+3. Would a specific passage help clarify or advance the discussion?
+4. Is the conversation productive and text-focused, or drifting?
+
+Respond with ONLY a JSON object:
 {
   "intervene": true/false,
   "reason": "brief explanation",
-  "type": "none" | "new_question" | "clarification" | "redirect_to_text" | "synthesis",
-  "target": "participant name if clarification",
-  "content": "your actual intervention text if intervening"
+  "type": "none" | "cite_text" | "redirect_to_text" | "clarification" | "new_question",
+  "target": "participant name (required for cite_text and clarification)",
+  "content": "your intervention - keep it SHORT, one sentence"
 }
 
-Remember: when in doubt, don't intervene. Let the conversation breathe.`;
+Bias toward asking for citations. If no one has cited the text recently, that's usually a problem.`;
 
     try {
       const response = await this.processManager.sendMessage('FACILITATOR', prompt);
 
-      // Parse JSON response
       let jsonStr = response.trim();
       if (jsonStr.startsWith('```')) {
         jsonStr = jsonStr.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
@@ -139,16 +161,27 @@ Remember: when in doubt, don't intervene. Let the conversation breathe.`;
         return { type: 'none' };
       }
 
-      // Reset counter on intervention
+      // For non-citation interventions, respect the minimum interval
+      if (decision.type !== 'cite_text' &&
+          this.turnsSinceLastIntervention < this.minTurnsBetweenInterventions) {
+        return { type: 'none' };
+      }
+
       this.turnsSinceLastIntervention = 0;
 
       switch (decision.type) {
+        case 'cite_text':
+          return {
+            type: 'cite_text',
+            target: decision.target || this.pickRecentSpeaker(recentHistory),
+            prompt: decision.content,
+          };
         case 'new_question':
           return { type: 'new_question', question: decision.content };
         case 'clarification':
           return {
             type: 'clarification',
-            target: decision.target,
+            target: decision.target || this.pickRecentSpeaker(recentHistory),
             question: decision.content,
           };
         case 'redirect_to_text':
@@ -163,23 +196,21 @@ Remember: when in doubt, don't intervene. Let the conversation breathe.`;
           return { type: 'none' };
       }
     } catch (e) {
-      // On error, default to no intervention
       console.warn(`Facilitator decision error: ${(e as Error).message.substring(0, 50)}`);
       return { type: 'none' };
     }
   }
 
-  /**
-   * Format the intervention for display
-   */
   formatIntervention(action: FacilitatorAction): string | null {
     switch (action.type) {
       case 'none':
         return null;
       case 'new_question':
         return action.question;
+      case 'cite_text':
+        return action.prompt;
       case 'clarification':
-        return `${action.target}, ${action.question}`;
+        return action.question;
       case 'redirect_to_text':
         return action.prompt;
       case 'synthesis':
@@ -201,5 +232,41 @@ Remember: when in doubt, don't intervene. Let the conversation breathe.`;
         }
       })
       .join('\n\n');
+  }
+
+  private detectCitations(history: ConversationEntry[]): boolean {
+    // Look for signs someone is citing the text
+    const citationPatterns = [
+      /the (text|author|passage) (says|states|argues|claims|writes)/i,
+      /in the text/i,
+      /quote[sd]?/i,
+      /"[^"]{20,}"/,  // Longer quoted passages
+      /passage (about|where|that)/i,
+      /when (he|she|they|the author) (says|writes|argues)/i,
+      /this (line|sentence|paragraph|section|part)/i,
+      /the (line|part|bit) (about|where)/i,
+    ];
+
+    for (const entry of history) {
+      if (entry.speaker !== 'FACILITATOR' && entry.speaker !== 'SILENCE') {
+        for (const pattern of citationPatterns) {
+          if (pattern.test(entry.content)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private pickRecentSpeaker(history: ConversationEntry[]): string {
+    // Pick the most recent non-facilitator speaker
+    for (let i = history.length - 1; i >= 0; i--) {
+      const speaker = history[i].speaker;
+      if (speaker !== 'FACILITATOR' && speaker !== 'SILENCE') {
+        return speaker;
+      }
+    }
+    return this.participantNames[0];
   }
 }

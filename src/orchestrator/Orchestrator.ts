@@ -79,7 +79,7 @@ export class Orchestrator {
       console.log(`${agent.name}:`);
       console.log(`  Type: ${stance.type}`);
       console.log(`  Take: "${stance.thesis}"`);
-      console.log(`  Wants to say: "${stance.burningPoint}"`);
+      console.log(`  Burning point: "${stance.burningPoint}"`);
       console.log();
     }
 
@@ -89,10 +89,10 @@ export class Orchestrator {
       this.processManager,
       participantNames,
       this.config.openingQuestion,
-      this.workText.substring(0, 5000), // Summary for facilitator context
+      this.workText.substring(0, 8000), // More text for facilitator to check citations
       {
-        minTurnsBetweenInterventions: 6,
-        checkInterval: 4,
+        minTurnsBetweenInterventions: 5,
+        checkInterval: 3,
       }
     );
     await this.facilitator.initialize();
@@ -126,69 +126,79 @@ export class Orchestrator {
         if (intervention) {
           this.conversation.addFacilitator(intervention);
           console.log(`[FACILITATOR]: ${intervention}\n`);
-          // Don't count facilitator turn against the turn limit
           continue;
         }
       }
 
-      await this.runTurn(turn);
-      this.facilitator.recordTurn();
+      const hadCitation = await this.runTurn(turn);
+      this.facilitator.recordTurn(hadCitation);
     }
 
     console.log('\n=== Seminar Discussion Complete ===\n');
 
-    // Print statistics
     this.printStats();
-
-    // Save output
     await this.saveOutput();
-
-    // Cleanup
     await this.processManager.shutdown();
   }
 
-  private async runTurn(turnNumber: number): Promise<void> {
-    // Get the last message to analyze for directed speech
+  private async runTurn(turnNumber: number): Promise<boolean> {
     const lastEntry = this.conversation.getLastNonSilenceEntry();
     const lastMessage = lastEntry?.content || '';
 
-    // Detect directed speech
     const directedSpeech = this.speechDetector.detect(lastMessage);
-
-    // Select next speaker
     const selectedSpeaker = this.turnSelector.selectNextSpeaker(directedSpeech);
 
     if (!selectedSpeaker) {
-      // Silence turn
       this.conversation.addSilence();
       this.turnSelector.recordTurn(null);
       console.log('[A thoughtful pause as participants consider what has been said.]\n');
-      return;
+      return false;
     }
 
-    // Get the selected agent
     const agent = this.agents.get(selectedSpeaker);
     if (!agent) {
       console.error(`Agent ${selectedSpeaker} not found!`);
-      return;
+      return false;
     }
 
-    // Generate response
     try {
       const response = await agent.generateResponse(this.conversation.getHistory());
 
-      // Record the turn
       this.conversation.addEntry(selectedSpeaker, response);
       this.turnSelector.recordTurn(selectedSpeaker);
-
       console.log(`[${selectedSpeaker}]: ${response}\n`);
+
+      // Check if response contained a citation
+      return this.hasCitation(response);
     } catch (error) {
       const errMsg = (error as Error).message;
       console.error(`Error from ${selectedSpeaker}: ${errMsg.substring(0, 100)}`);
-      // On error, record as a silence
       this.conversation.addSilence();
       this.turnSelector.recordTurn(null);
+      return false;
     }
+  }
+
+  private hasCitation(text: string): boolean {
+    const citationPatterns = [
+      /the (text|author|passage) (says|states|argues|claims|writes)/i,
+      /in the text/i,
+      /quote[sd]?/i,
+      /"[^"]{20,}"/,
+      /passage (about|where|that)/i,
+      /when (he|she|they|the author) (says|writes|argues)/i,
+      /this (line|sentence|paragraph|section|part)/i,
+      /the (line|part|bit) (about|where)/i,
+      /according to/i,
+      /the author('s)?/i,
+    ];
+
+    for (const pattern of citationPatterns) {
+      if (pattern.test(text)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private printStats(): void {

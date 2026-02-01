@@ -122,32 +122,33 @@ export class PersonalityGenerator {
   private usedNames: Set<string> = new Set();
 
   generatePersonality(): Personality {
-    // Most people are relatively casual - formality skewed low
-    const formality = generateTrait(1.5, 4);
-
-    // Agreeableness varies but we want some disagreeable people
-    const agreeableness = generateTrait(2, 2);
-
     return {
       // Core traits
-      shyness: generateTrait(2, 2.5), // Slightly skewed toward less shy
+      shyness: generateTrait(2, 2.5),
       assertiveness: generateTrait(2, 2),
-      warmth: generateTrait(2.5, 2), // Slightly warm
+      warmth: generateTrait(2.5, 2),
       intellectualHumility: generateTrait(2, 2),
 
-      // Conversational dynamics - these drive naturalness
-      agreeableness,
-      formality,
-      focusedness: generateTrait(2, 2.5), // Slightly unfocused (more tangents)
-      interruptingness: generateTrait(2, 3), // Most people don't interrupt much
+      // Conversational dynamics
+      agreeableness: generateTrait(2, 2),
+      formality: generateTrait(1.5, 4), // Most casual
+      focusedness: generateTrait(2, 2.5),
+      interruptingness: generateTrait(2, 3),
+
+      // Realism traits - calibrated for moderate messiness
+      articulateness: generateTrait(3, 2),      // Most articulate, some struggle
+      preparedness: generateTrait(2, 2),         // Even spread
+      emotionalInvestment: generateTrait(2, 3),  // Most detached, few invested
+      selfContradiction: generateTrait(1.5, 4),  // Rare
+      distractibility: generateTrait(2, 3),      // Most focused, some wander
 
       // Philosophical leanings (1-3)
       philosophicalLeanings: pickMultiple(PHILOSOPHICAL_LEANINGS, 1, 3),
 
       // Communication style
-      verbosity: generateTrait(2, 2.5), // Slightly concise
+      verbosity: generateTrait(2, 2.5),
       questionAsking: generateTrait(2, 2),
-      citationFrequency: generateTrait(2, 3), // Most people don't cite that much
+      citationFrequency: generateTrait(2, 3),
       conversationalStyle: pickRandom(CONVERSATIONAL_STYLES),
 
       // Background
@@ -182,33 +183,31 @@ export class PersonalityGenerator {
   }
 }
 
-// Helper to describe personality in natural language (for debugging/logging)
+// Helper to describe personality (for debugging/logging)
 export function describePersonality(p: Personality): string {
   const traits: string[] = [];
 
-  if (p.shyness > 0.7) traits.push('reserved');
-  else if (p.shyness < 0.3) traits.push('outspoken');
+  // Dominance indicator (for turn selection)
+  const dominance = (1 - p.shyness) * 0.4 + p.assertiveness * 0.4 + p.interruptingness * 0.2;
+  if (dominance > 0.65) traits.push('dominant');
+  else if (dominance < 0.35) traits.push('quiet');
 
   if (p.agreeableness < 0.3) traits.push('contrarian');
   else if (p.agreeableness > 0.7) traits.push('agreeable');
 
-  if (p.formality > 0.7) traits.push('formal');
-  else if (p.formality < 0.3) traits.push('casual');
+  if (p.articulateness < 0.35) traits.push('inarticulate');
+  else if (p.articulateness > 0.75) traits.push('articulate');
 
-  if (p.assertiveness > 0.7) traits.push('assertive');
-  else if (p.assertiveness < 0.3) traits.push('tentative');
+  if (p.preparedness < 0.3) traits.push('underprepared');
 
-  if (p.focusedness < 0.3) traits.push('tangential');
-  else if (p.focusedness > 0.7) traits.push('focused');
+  if (p.emotionalInvestment > 0.7) traits.push('emotionally invested');
 
-  if (p.warmth > 0.7) traits.push('warm');
-  else if (p.warmth < 0.3) traits.push('detached');
+  if (p.distractibility > 0.6) traits.push('easily distracted');
 
   traits.push(`${p.conversationalStyle} style`);
 
   const background = p.academicBackground.replace('_', ' ');
-  const leanings = p.philosophicalLeanings.join(', ').replace(/_/g, ' ');
 
   const traitStr = traits.length > 0 ? traits.join(', ') : 'balanced';
-  return `${traitStr} | background: ${background} | leanings: ${leanings}`;
+  return `${traitStr} | ${background}`;
 }

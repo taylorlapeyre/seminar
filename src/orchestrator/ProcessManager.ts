@@ -54,6 +54,42 @@ export class ProcessManager {
   }
 
   /**
+   * Send multiple one-off messages in parallel using Haiku for speed/cost.
+   * Used for urgency evaluation where we need fast, cheap responses.
+   */
+  async sendParallelOneOffMessages(
+    messages: { id: string; prompt: string }[]
+  ): Promise<Map<string, string>> {
+    const args = [
+      '-p',
+      '--output-format', 'json',
+      '--model', 'claude-haiku-4-5-20251001',
+      '--tools', '',
+      '--no-session-persistence',
+    ];
+
+    const promises = messages.map(async ({ id, prompt }) => {
+      try {
+        const response = await this.executeClaudeCommand(prompt, args);
+        return { id, result: response.result };
+      } catch (error) {
+        // On failure, return empty string (will be handled as low urgency)
+        console.warn(`Urgency eval failed for ${id}: ${(error as Error).message.substring(0, 50)}`);
+        return { id, result: '' };
+      }
+    });
+
+    const results = await Promise.all(promises);
+
+    const resultMap = new Map<string, string>();
+    for (const { id, result } of results) {
+      resultMap.set(id, result);
+    }
+
+    return resultMap;
+  }
+
+  /**
    * Send a message to an agent and get their response.
    * Uses --session-id on first call, --resume on subsequent calls.
    */

@@ -6,6 +6,7 @@ import { Facilitator } from './Facilitator.js';
 import { DirectedSpeechDetector } from '../conversation/DirectedSpeechDetector.js';
 import { ConversationDocument } from '../conversation/ConversationDocument.js';
 import { TextProcessor } from '../text/TextProcessor.js';
+import { UrgencyEvaluator } from './UrgencyEvaluator.js';
 import type { Config } from '../types/index.js';
 import fs from 'fs/promises';
 
@@ -16,6 +17,7 @@ export class Orchestrator {
   private facilitator!: Facilitator;
   private turnSelector!: TurnSelector;
   private speechDetector!: DirectedSpeechDetector;
+  private urgencyEvaluator!: UrgencyEvaluator;
   private conversation: ConversationDocument;
   private textProcessor: TextProcessor;
   private workText: string = '';
@@ -104,6 +106,9 @@ export class Orchestrator {
     // Initialize speech detector
     this.speechDetector = new DirectedSpeechDetector(participantNames);
 
+    // Initialize urgency evaluator
+    this.urgencyEvaluator = new UrgencyEvaluator(this.processManager);
+
     console.log('Initialization complete.\n');
   }
 
@@ -146,7 +151,16 @@ export class Orchestrator {
     const lastMessage = lastEntry?.content || '';
 
     const directedSpeech = this.speechDetector.detect(lastMessage);
-    const selectedSpeaker = this.turnSelector.selectNextSpeaker(directedSpeech);
+
+    // Evaluate urgency for all agents in parallel
+    const urgencyScores = await this.urgencyEvaluator.evaluateAll(
+      Array.from(this.agents.values()),
+      lastMessage,
+      directedSpeech
+    );
+
+    // Select speaker based on urgency
+    const selectedSpeaker = this.turnSelector.selectByUrgency(urgencyScores);
 
     if (!selectedSpeaker) {
       this.conversation.addSilence();

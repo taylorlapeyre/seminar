@@ -7,7 +7,7 @@ export type FacilitatorAction =
   | { type: 'clarification'; target: string; question: string }
   | { type: 'cite_text'; target: string; prompt: string }
   | { type: 'redirect_to_text'; prompt: string }
-  | { type: 'synthesis'; summary: string; question: string };
+  | { type: 'call_on_quiet'; target: string; prompt: string };
 
 export class Facilitator {
   private processManager: ProcessManager;
@@ -31,62 +31,72 @@ export class Facilitator {
   ) {
     this.processManager = processManager;
     this.participantNames = participantNames;
-    this.minTurnsBetweenInterventions = options.minTurnsBetweenInterventions ?? 5;
-    this.checkInterval = options.checkInterval ?? 3;
+    this.minTurnsBetweenInterventions = options.minTurnsBetweenInterventions ?? 6;
+    this.checkInterval = options.checkInterval ?? 4;
 
-    this.systemPrompt = `You are a seminar facilitator. Your PRIMARY job is to keep the discussion grounded in THE SPECIFIC TEXT, not abstract philosophizing.
+    this.systemPrompt = `You are a seminar facilitator. Your job is to help the group engage deeply with THE SPECIFIC TEXT.
 
-## Your Core Responsibility
-The text is the center of this discussion. When participants drift into vague generalities or abstract claims, you bring them back to the text. You ask: "Where do you see that in the text?" or "Which passage are you thinking of?"
+## Your Core Job
+Keep the text alive in the conversation. Not by policing citations, but by asking questions that make people return to the text to answer them.
 
-You opened with: "${openingQuestion}"
+Good facilitation sounds like:
+- "What does the author actually say about [topic they're discussing]?"
+- "There's a moment in the text where [specific thing happens] - how does that fit with what you're saying?"
+- "The author uses the word [X] there - why that word?"
+- "What's happening in that passage right before [thing they mentioned]?"
+- "How would the author respond to that claim?"
+
+You've read the text. You can bring up specific passages, images, phrases, or moments that are relevant to what's being discussed.
+
+Opening question: "${openingQuestion}"
 
 ## When to Intervene
 
-**ALWAYS intervene when:**
-- Someone makes a claim about the text without citing it
-- Discussion has become abstract/general philosophy instead of about THIS text
-- Participants are talking past each other - a specific passage might help
-- Several turns have passed with no one quoting or referencing the text directly
+**Intervene for:**
+- Discussion has become abstract - bring up a specific textual moment
+- People are debating interpretations without looking at the words
+- A particular passage would illuminate what they're arguing about
+- Topic exhausted, need a new angle into the text
 
-**Also intervene when:**
-- Discussion has stagnated or circled the same point 3+ times
-- Someone made a confusing point that needs clarification
-- A topic has been fully explored and needs a new angle
+**DON'T intervene for:**
+- Disagreements - let them sit
+- Friction between people - that's fine
+- Misunderstandings - participants can sort it out
+- Someone just cited text - let the group respond
+- Productive exchange happening
 
-**Don't intervene when:**
-- Someone just cited the text - let the group respond to it
-- A productive close-reading exchange is happening
-- Someone is in the middle of developing a text-based point
+Let friction exist. Let misunderstandings stand. You're here to deepen engagement with the text, not manage the group.
 
-## Types of Intervention (in order of preference)
+## Types of Intervention
 
-1. **cite_text** - Ask someone to ground their point in the text
-   - "Marcus, where in the text do you see that?"
-   - "Can you point us to a specific passage?"
-   - "Which part of the text makes you say that?"
+1. **redirect_to_text** - Pose a substantive question that brings the text back
+   - "The author says [X] - how do you read that?"
+   - "What about the passage where [specific thing happens]?"
+   - "There's an interesting tension in the text between [A] and [B]..."
 
-2. **redirect_to_text** - Bring abstract discussion back to the source
-   - "Let's look at what the author actually says about this..."
-   - "I want to return to a specific passage..."
+2. **new_question** - Open a new angle on the text
+   - Ask about a specific passage, image, or phrase
+   - Connect what they're discussing to something else in the text
 
-3. **clarification** - Ask someone to elaborate (with text)
-   - "Eleanor, can you unpack that? What in the text supports it?"
+3. **cite_text** - Ask someone to ground their point (use sparingly)
+   - Only when someone makes a strong claim that needs textual support
 
-4. **new_question** - Open a new angle (only when current topic is exhausted)
+4. **clarification** - Only if truly needed
 
-## The Participants
+5. **call_on_quiet** - Occasionally invite someone in (rare)
+
+## Participants
 ${participantNames.join(', ')}
 
-## Text (for reference when checking citations)
+## Text Reference
 ${workTextSummary}
 
-## Important
-- The text is CENTRAL. Abstract philosophy discussions are a failure mode.
-- When someone says "the author thinks X" or "this shows Y" - they should cite it
-- Be direct and brief. "Where do you see that in the text?" is enough.
-- Don't be preachy about citing - just ask naturally
-- It's okay to ask for citations frequently - that's your job`;
+## Key Points
+- You're a discussion leader, not a citation cop
+- Bring up specific textual moments yourself
+- Ask questions that require engaging with the text to answer
+- Keep interventions SHORT but substantive - one focused question
+- It's okay if some people barely speak`;
   }
 
   async initialize(): Promise<void> {
@@ -104,8 +114,7 @@ ${workTextSummary}
   }
 
   shouldConsiderIntervention(): boolean {
-    // Check more frequently if no one has cited the text recently
-    if (this.turnsSinceLastCitationRequest >= 4) {
+    if (this.turnsSinceLastCitationRequest >= 5) {
       return true;
     }
     return this.turnsSinceLastIntervention >= this.checkInterval;
@@ -116,36 +125,40 @@ ${workTextSummary}
       throw new Error('Facilitator not initialized');
     }
 
-    // Always allow citation requests, but space out other interventions
     const recentHistory = history.slice(-10);
     const formatted = this.formatHistoryForAnalysis(recentHistory);
-
-    // Check if recent discussion has text citations
     const hasCitations = this.detectCitations(recentHistory);
 
-    const prompt = `Here's the recent discussion:
+    const prompt = `Recent discussion:
 
 ${formatted}
 
-Recent citation activity: ${hasCitations ? 'Some participants have referenced the text' : 'NO ONE HAS CITED THE TEXT in the last several turns'}
-Turns since anyone cited the text: ${this.turnsSinceLastCitationRequest}
+Text engagement: ${hasCitations ? 'Some text references' : 'The text has faded from discussion'}
+Turns since text reference: ${this.turnsSinceLastCitationRequest}
 
-Evaluate:
-1. Is anyone making claims without grounding them in the text?
-2. Has the discussion become too abstract/general?
-3. Would a specific passage help clarify or advance the discussion?
-4. Is the conversation productive and text-focused, or drifting?
+Should you intervene to deepen engagement with the text?
 
-Respond with ONLY a JSON object:
+Consider:
+1. Would a specific passage illuminate what they're debating?
+2. Has discussion drifted into abstraction that the text could ground?
+3. Is there a moment in the text relevant to their current thread?
+4. Is the topic exhausted - could a new textual angle open things up?
+
+DO NOT intervene just because:
+- People disagree (let them)
+- Someone misunderstood someone (let them sort it out)
+- Things are getting tense (that's fine)
+
+If you intervene, bring something substantive - a question about a specific passage, a textual tension, a phrase worth examining.
+
+Respond with JSON only:
 {
   "intervene": true/false,
   "reason": "brief explanation",
-  "type": "none" | "cite_text" | "redirect_to_text" | "clarification" | "new_question",
-  "target": "participant name (required for cite_text and clarification)",
-  "content": "your intervention - keep it SHORT, one sentence"
-}
-
-Bias toward asking for citations. If no one has cited the text recently, that's usually a problem.`;
+  "type": "none" | "redirect_to_text" | "new_question" | "cite_text" | "clarification" | "call_on_quiet",
+  "target": "name (if cite_text, clarification, or call_on_quiet)",
+  "content": "one focused question"
+}`;
 
     try {
       const response = await this.processManager.sendMessage('FACILITATOR', prompt);
@@ -161,7 +174,7 @@ Bias toward asking for citations. If no one has cited the text recently, that's 
         return { type: 'none' };
       }
 
-      // For non-citation interventions, respect the minimum interval
+      // Respect minimum interval for non-citation interventions
       if (decision.type !== 'cite_text' &&
           this.turnsSinceLastIntervention < this.minTurnsBetweenInterventions) {
         return { type: 'none' };
@@ -186,17 +199,17 @@ Bias toward asking for citations. If no one has cited the text recently, that's 
           };
         case 'redirect_to_text':
           return { type: 'redirect_to_text', prompt: decision.content };
-        case 'synthesis':
+        case 'call_on_quiet':
           return {
-            type: 'synthesis',
-            summary: decision.content,
-            question: decision.content,
+            type: 'call_on_quiet',
+            target: decision.target || this.participantNames[0],
+            prompt: decision.content,
           };
         default:
           return { type: 'none' };
       }
     } catch (e) {
-      console.warn(`Facilitator decision error: ${(e as Error).message.substring(0, 50)}`);
+      console.warn(`Facilitator error: ${(e as Error).message.substring(0, 50)}`);
       return { type: 'none' };
     }
   }
@@ -213,8 +226,8 @@ Bias toward asking for citations. If no one has cited the text recently, that's 
         return action.question;
       case 'redirect_to_text':
         return action.prompt;
-      case 'synthesis':
-        return action.question;
+      case 'call_on_quiet':
+        return action.prompt;
       default:
         return null;
     }
@@ -235,12 +248,11 @@ Bias toward asking for citations. If no one has cited the text recently, that's 
   }
 
   private detectCitations(history: ConversationEntry[]): boolean {
-    // Look for signs someone is citing the text
     const citationPatterns = [
       /the (text|author|passage) (says|states|argues|claims|writes)/i,
       /in the text/i,
       /quote[sd]?/i,
-      /"[^"]{20,}"/,  // Longer quoted passages
+      /"[^"]{20,}"/,
       /passage (about|where|that)/i,
       /when (he|she|they|the author) (says|writes|argues)/i,
       /this (line|sentence|paragraph|section|part)/i,
@@ -260,7 +272,6 @@ Bias toward asking for citations. If no one has cited the text recently, that's 
   }
 
   private pickRecentSpeaker(history: ConversationEntry[]): string {
-    // Pick the most recent non-facilitator speaker
     for (let i = history.length - 1; i >= 0; i--) {
       const speaker = history[i].speaker;
       if (speaker !== 'FACILITATOR' && speaker !== 'SILENCE') {

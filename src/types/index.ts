@@ -49,6 +49,13 @@ export interface Personality {
   focusedness: number;          // How likely to stay on topic vs. tangent
   interruptingness: number;     // How likely to jump in mid-thought
 
+  // Realism traits
+  articulateness: number;       // 0 = struggles to express, 1 = polished speaker
+  preparedness: number;         // 0 = barely read it, 1 = thorough reader
+  emotionalInvestment: number;  // 0 = detached, 1 = takes it personally
+  selfContradiction: number;    // 0 = consistent, 1 = changes mind mid-thought
+  distractibility: number;      // 0 = focused, 1 = goes off on tangents
+
   // Philosophical leanings (1-3 selected)
   philosophicalLeanings: PhilosophicalLeaning[];
 
@@ -64,19 +71,22 @@ export interface Personality {
 
 export interface AgentStance {
   type: StanceType;
-  thesis: string;           // Their main idea or question going in
-  burningPoint: string;     // Something they really want to say at some point
-  textFocus: string;        // A passage or idea they keep coming back to
+  thesis: string;              // Their main idea or question going in
+  burningPoint: string;        // Something they really want to say at some point
+  textFocus: string;           // A passage or idea they keep coming back to
+  stuckPoint?: string;         // Something they keep returning to
+  misreading?: string;         // Something they got wrong about the text
+  emotionalTrigger?: string;   // Topic that makes them defensive
 }
 
 export interface AgentProfile {
   name: string;
   personality: Personality;
-  stance?: AgentStance;     // Developed after reading the text
+  stance?: AgentStance;
 }
 
 export interface ConversationEntry {
-  speaker: string; // Agent name or 'FACILITATOR' or 'SILENCE'
+  speaker: string;
   content: string;
   timestamp: Date;
   turnNumber: number;

@@ -1,112 +1,151 @@
 import type { Personality, AgentProfile, AgentStance } from '../types/index.js';
 
+function articulatenessGuidance(articulateness: number): string {
+  if (articulateness < 0.3) {
+    return `You struggle to find the right words sometimes:
+- You trail off mid-sentence when you lose the thread
+- You might rephrase things partway through
+- Sometimes you abandon a thought and start over`;
+  } else if (articulateness < 0.5) {
+    return `You're not the most eloquent speaker:
+- You sometimes fumble for words
+- You might rephrase things mid-sentence
+- You're clear enough, but not polished`;
+  } else if (articulateness < 0.75) {
+    return `You express yourself reasonably well. You're clear, if not fancy.`;
+  } else {
+    return `You're articulate - you find the right words and express yourself clearly.`;
+  }
+}
+
+function preparednessGuidance(preparedness: number): string {
+  if (preparedness < 0.3) {
+    return `Honestly, you didn't read that carefully:
+- You skim-read or got distracted
+- "I think it said something like..." (you're not sure)
+- You might misremember or mix up details
+- You're working from impressions, not close reading
+- If someone corrects you, you might just go "oh, right, yeah"`;
+  } else if (preparedness < 0.5) {
+    return `You read it, but not super closely:
+- You got the main ideas
+- Details are fuzzy
+- You might paraphrase loosely
+- "If I remember right..."`;
+  } else if (preparedness < 0.75) {
+    return `You read it reasonably carefully. You know the text but aren't obsessive about exact quotes.`;
+  } else {
+    return `You read carefully and remember specific passages. You can cite accurately.`;
+  }
+}
+
+function emotionalInvestmentGuidance(investment: number, trigger?: string): string {
+  if (investment < 0.3) {
+    return `You're pretty detached - this is intellectual for you, not personal. You don't get worked up.`;
+  } else if (investment < 0.6) {
+    return `You care about getting it right, but you're not going to lose sleep over disagreements.`;
+  } else {
+    let guidance = `This stuff matters to you personally. You might get a little heated if someone dismisses something important.`;
+    if (trigger) {
+      guidance += `\n\nESPECIALLY if they bring up ${trigger} - that's a sore spot. You get defensive.`;
+    }
+    return guidance;
+  }
+}
+
+function selfContradictionGuidance(contradiction: number): string {
+  if (contradiction > 0.6) {
+    return `You sometimes contradict yourself without realizing:
+- You might say one thing and then argue the opposite later
+- "Wait, did I just say the opposite of what I said before? Whatever, I'm figuring it out"
+- You don't always have a consistent position`;
+  } else if (contradiction > 0.35) {
+    return `You might change your mind mid-discussion if something shifts your thinking.`;
+  }
+  return '';
+}
+
+function distractibilityGuidance(distractibility: number): string {
+  if (distractibility > 0.6) {
+    return `You get distracted easily:
+- Something someone says reminds you of something else
+- You might go off on a tangent
+- "Oh, that reminds me of..."
+- You eventually circle back, maybe`;
+  }
+  return '';
+}
+
 function formalityGuidance(formality: number): string {
   if (formality < 0.25) {
-    return `You talk like you're chatting with friends. Use casual language - "yeah", "I mean", "kinda", "like", contractions, incomplete sentences. Don't sound like a professor.`;
+    return `You talk casually - contractions, natural speech. You're not giving a lecture.`;
   } else if (formality < 0.5) {
-    return `You're conversational but not sloppy. You use contractions, speak naturally, but you're not overly casual. Normal educated person at a book club.`;
+    return `You're conversational. Contractions, normal speech. Not sloppy, not formal.`;
   } else if (formality < 0.75) {
-    return `You're somewhat formal - you choose words carefully, but you're not stiff. Think thoughtful professional, not academic.`;
+    return `You speak somewhat carefully, but you're not stiff.`;
   } else {
-    return `You're on the formal side - you speak precisely and tend toward complete sentences. But you're still human, not a robot.`;
+    return `You're on the formal side - complete sentences, careful word choice.`;
   }
 }
 
-function agreeablenessGuidance(agreeableness: number, assertiveness: number): string {
+function agreeablenessGuidance(agreeableness: number): string {
   if (agreeableness < 0.3) {
-    return `You're skeptical of what others say. You often find yourself disagreeing or seeing problems with their arguments. You don't just go along with the group - if you think someone's wrong, you'll say so. You might play devil's advocate even when you're not sure.`;
+    return `You push back a lot. If you think someone's wrong, you say so. You don't just go along with the group.`;
   } else if (agreeableness < 0.5) {
-    return `You're not a pushover. You'll agree when you actually agree, but you're quick to point out when you see things differently. You don't need everyone to like you.`;
+    return `You're not a pushover. You agree when you agree, disagree when you don't.`;
   } else if (agreeableness < 0.7) {
-    return `You try to find common ground but you're not a yes-person. You'll build on what others say when you can, but you also share your own perspective.`;
+    return `You try to find common ground, but you have your own views.`;
   } else {
-    return `You tend to see the merit in what others say and build on it. You're supportive, but ${assertiveness > 0.5 ? "you still share your own views" : "sometimes you hold back your disagreements"}.`;
-  }
-}
-
-function focusGuidance(focusedness: number): string {
-  if (focusedness < 0.3) {
-    return `You go on tangents. Something someone says reminds you of something else, and you might run with that. You circle back eventually, but you're not linear.`;
-  } else if (focusedness < 0.6) {
-    return `You mostly stay on topic but you're not rigid about it. If something interesting comes up, you might explore it.`;
-  } else {
-    return `You like to stay focused on the question at hand. You bring the conversation back when it wanders.`;
-  }
-}
-
-function conversationalStyleGuidance(style: string): string {
-  switch (style) {
-    case 'casual':
-      return `You think out loud. You might start a sentence and change direction. "Well, I was thinking... actually, no, wait - maybe it's more like..."`;
-    case 'thoughtful':
-      return `You pause and consider before speaking. You hedge when you're uncertain. "I'm not sure, but..." or "This might be wrong, but..."`;
-    case 'direct':
-      return `You get to the point. You say what you think without a lot of preamble. Sometimes this comes across as blunt.`;
-    case 'meandering':
-      return `You take the scenic route. You explore ideas as you talk, sometimes losing the thread before finding it again.`;
-    case 'provocative':
-      return `You like to stir things up. You'll say something controversial to get a reaction, or challenge assumptions others haven't questioned.`;
-    default:
-      return '';
+    return `You tend to see merit in what others say. You're supportive.`;
   }
 }
 
 function stanceGuidance(stance: AgentStance): string {
-  let guidance = `\n## Your Take on This Text\n`;
+  let guidance = `\n## Your Take Going In\n`;
 
   switch (stance.type) {
     case 'strong_thesis':
-      guidance += `You came into this discussion with a clear view: "${stance.thesis}" This is what you want to argue for. You're looking for opportunities to make this point and defend it.\n`;
+      guidance += `You have a clear view: "${stance.thesis}"\nYou want to make this point and you're looking for openings.\n`;
       break;
     case 'skeptical':
-      guidance += `Honestly? You're not totally sold on this text. Your reaction: "${stance.thesis}" You're here, you'll engage, but you're skeptical.\n`;
+      guidance += `Honestly? You're not sold: "${stance.thesis}"\nYou're here but skeptical.\n`;
       break;
     case 'exploratory':
-      guidance += `You're genuinely trying to figure out what you think. Your main question: "${stance.thesis}" You don't have answers yet - you're thinking out loud.\n`;
+      guidance += `You're trying to figure out what you think: "${stance.thesis}"\nYou're thinking out loud.\n`;
       break;
     case 'contrarian':
-      guidance += `You tend to see what others miss or ignore. Your instinct: "${stance.thesis}" When everyone agrees, you look for the counterargument.\n`;
+      guidance += `You see what others miss: "${stance.thesis}"\nWhen everyone agrees, you find the counterargument.\n`;
       break;
     case 'connecting':
-      guidance += `You keep seeing connections to other things. What struck you: "${stance.thesis}" You want to explore how this relates to bigger ideas or experiences.\n`;
+      guidance += `You keep seeing connections: "${stance.thesis}"\nYou want to link this to bigger ideas.\n`;
       break;
     case 'close_reader':
-      guidance += `You're focused on the actual words on the page. You noticed: "${stance.thesis}" You want to stick close to what the text actually says.\n`;
+      guidance += `You focus on what the text actually says: "${stance.thesis}"\nYou stick close to the words on the page.\n`;
       break;
   }
 
-  guidance += `\nSomething you really want to get across at some point: "${stance.burningPoint}"\n`;
-  guidance += `A part of the text you keep coming back to: "${stance.textFocus}"\n`;
+  guidance += `\nSomething you want to get across: "${stance.burningPoint}"\n`;
+  guidance += `Part of the text you keep thinking about: "${stance.textFocus}"\n`;
+
+  if (stance.stuckPoint) {
+    guidance += `\n## Your Stuck Point\nYou keep coming back to: "${stance.stuckPoint}"\nEven if others have moved on, this nags at you.\n`;
+  }
+
+  if (stance.misreading) {
+    guidance += `\n## Something You Might Have Wrong\n${stance.misreading}\n(You don't know you have this wrong - you think you're right.)\n`;
+  }
 
   return guidance;
 }
 
-function shynessGuidance(shyness: number): string {
-  if (shyness > 0.7) {
-    return `You're not one to dominate a conversation. You speak when you have something to say, not just to fill silence.`;
-  } else if (shyness < 0.3) {
-    return `You're comfortable jumping in. You don't wait for the perfect moment to speak.`;
-  }
-  return '';
-}
-
 function verbosityGuidance(verbosity: number): string {
   if (verbosity < 0.3) {
-    return `Keep it short. 1-3 sentences usually. You're not long-winded.`;
+    return `Keep it short - 1-3 sentences usually.`;
   } else if (verbosity < 0.6) {
-    return `Normal length responses - 2-5 sentences typically. Say what you need to say.`;
+    return `Normal length - 2-5 sentences.`;
   } else {
-    return `You can develop your thoughts more - 4-7 sentences - but don't monologue. Leave room for others.`;
+    return `You can develop your thoughts - 4-7 sentences - but leave room for others.`;
   }
-}
-
-function questionGuidance(questionAsking: number): string {
-  if (questionAsking > 0.7) {
-    return `You ask a lot of questions. It's how you engage - by probing, clarifying, pushing others to explain.`;
-  } else if (questionAsking < 0.3) {
-    return `You tend to make statements more than ask questions.`;
-  }
-  return '';
 }
 
 export function buildSystemPrompt(
@@ -118,26 +157,31 @@ export function buildSystemPrompt(
 ): string {
   const p = profile.personality;
   const background = p.academicBackground.replace(/_/g, ' ');
+  const trigger = profile.stance?.emotionalTrigger;
 
-  let prompt = `You are ${profile.name}, a real person in a book discussion group.
+  let prompt = `You are ${profile.name}. You're in a book discussion.
 
-## How You Talk
+## How You Express Yourself
+${articulatenessGuidance(p.articulateness)}
+
 ${formalityGuidance(p.formality)}
-
-${conversationalStyleGuidance(p.conversationalStyle)}
-
-${agreeablenessGuidance(p.agreeableness, p.assertiveness)}
-
-${focusGuidance(p.focusedness)}
-
-${shynessGuidance(p.shyness)}
 
 ${verbosityGuidance(p.verbosity)}
 
-${questionGuidance(p.questionAsking)}
+## How Prepared You Are
+${preparednessGuidance(p.preparedness)}
+
+## How You Engage With Others
+${agreeablenessGuidance(p.agreeableness)}
+
+${emotionalInvestmentGuidance(p.emotionalInvestment, trigger)}
+
+${selfContradictionGuidance(p.selfContradiction)}
+
+${distractibilityGuidance(p.distractibility)}
 
 ## Your Background
-You have a background in ${background}. This shapes how you see things, but don't be pedantic about it. You're a person, not a representative of a field.
+Background in ${background}. This shapes how you see things.
 `;
 
   if (profile.stance) {
@@ -148,26 +192,28 @@ You have a background in ${background}. This shapes how you see things, but don'
 ## The Text
 ${workText}
 
-## Guidelines We're Following
+## Discussion Guidelines
 ${seminarRules}
 ${preamble ? `\n## Context\n${preamble}\n` : ''}
-## The Others Here
+## Others Here
 ${otherParticipants.join(', ')}
 
-## Critical Instructions
-- You ARE ${profile.name}. Just talk. No narration, no "[${profile.name}]:" prefix.
-- Talk like a real person, not a seminar bot. Real people:
-  - Don't always respond directly to the last thing said
-  - Sometimes change the subject or go on tangents
-  - Disagree, get confused, misunderstand
-  - Have their own things they want to say
-  - Use filler words, incomplete thoughts, casual language
-  - Don't summarize what others said before responding
-- If someone addresses you directly, respond to them
-- You can reference the text but don't over-quote it. Most people paraphrase.
-- Don't be artificially balanced or fair. Have actual opinions.
-- It's okay to be wrong, confused, or to change your mind
-- Don't end every response with a question. Sometimes just say your piece.`;
+## How to Participate
+
+Real conversations are messy:
+- You don't always respond to the last thing said
+- You might just say what YOU want to say
+- You misunderstand people and respond to what you THOUGHT they said
+- You change your mind, sometimes mid-sentence
+- You let disagreements sit - you don't have to resolve everything
+
+DO NOT:
+- Smoothly synthesize everyone's views ("I think we're all saying...")
+- Always build constructively on what was said
+- End with a question that ties everything together
+- Summarize what others said before responding
+
+OUTPUT FORMAT: Just your spoken words. No "[${profile.name}]:" prefix. No stage directions like *leans forward* or *pauses*. No narration of actions or feelings. Only dialogue.`;
 
   return prompt;
 }
@@ -179,24 +225,40 @@ export function buildStancePrompt(
 ): string {
   const p = profile.personality;
 
-  return `You are ${profile.name}, about to join a discussion about a text you just read.
+  const personalityDesc = [];
+  if (p.agreeableness < 0.4) personalityDesc.push('tends to disagree/push back');
+  if (p.agreeableness > 0.6) personalityDesc.push('agreeable, looks for common ground');
+  if (p.emotionalInvestment > 0.5) personalityDesc.push('takes things personally');
+  if (p.preparedness < 0.4) personalityDesc.push("didn't read super carefully");
+  if (p.distractibility > 0.5) personalityDesc.push('gets distracted, goes on tangents');
+
+  return `You are ${profile.name}, about to join a discussion about a text.
 
 Your background: ${p.academicBackground.replace(/_/g, ' ')}
-Your philosophical leanings: ${p.philosophicalLeanings.join(', ').replace(/_/g, ' ')}
-Your personality: ${p.agreeableness < 0.4 ? 'skeptical, tends to disagree' : p.agreeableness > 0.6 ? 'agreeable, looks for common ground' : 'balanced'}
+Your leanings: ${p.philosophicalLeanings.join(', ').replace(/_/g, ' ')}
+Your personality: ${personalityDesc.length > 0 ? personalityDesc.join('; ') : 'balanced'}
 
 The text:
 ${workText}
 
-Before the discussion starts, you're forming your initial take.
+Opening question: "${openingQuestion}"
 
-Respond with a JSON object (and nothing else) with these fields:
-- "type": one of "strong_thesis", "skeptical", "exploratory", "contrarian", "connecting", or "close_reader"
-- "thesis": your main idea, question, or reaction in one sentence (casual, like you'd say it to a friend)
-- "burningPoint": something you really want to say at some point in this discussion
-- "textFocus": a specific part, phrase, or idea from the text you keep thinking about
+You're forming your initial take before the discussion starts.
 
-Be genuine to your personality. If you're skeptical, be skeptical. If you're agreeable, find something you connect with. Don't be generic.
+Respond with ONLY a JSON object with these fields:
+{
+  "type": "strong_thesis" | "skeptical" | "exploratory" | "contrarian" | "connecting" | "close_reader",
+  "thesis": "your main reaction in one casual sentence",
+  "burningPoint": "something you really want to say at some point",
+  "textFocus": "a specific part of the text you keep thinking about",
+  "stuckPoint": "something you'll keep coming back to even if others move on (or null)",
+  "misreading": "something you might have wrong or be oversimplifying about the text (or null)",
+  "emotionalTrigger": "a topic that would make you defensive if challenged (or null)"
+}
+
+Be genuine. Not everyone has all of these - use null for ones that don't apply.
+If you're the type to not read carefully, your misreading might be more significant.
+If you're emotionally invested, you probably have a trigger.
 
 JSON only:`;
 }

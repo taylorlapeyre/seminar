@@ -87,7 +87,8 @@ reading-group/
 │   │   ├── Orchestrator.ts           # Main seminar loop
 │   │   ├── TurnSelector.ts           # Speaker selection algorithm
 │   │   ├── ProcessManager.ts         # Manages Claude sessions
-│   │   └── Facilitator.ts            # AI facilitator for guiding discussion
+│   │   ├── Facilitator.ts            # AI facilitator for guiding discussion
+│   │   └── UrgencyEvaluator.ts       # Parallel urgency evaluation
 │   ├── agents/
 │   │   ├── Agent.ts                  # Agent class (session wrapper)
 │   │   ├── AgentFactory.ts           # Creates agents
@@ -98,7 +99,8 @@ reading-group/
 │   ├── text/
 │   │   └── TextProcessor.ts          # PDF/text extraction
 │   ├── prompts/
-│   │   └── systemPrompt.ts           # Prompt construction
+│   │   ├── systemPrompt.ts           # Prompt construction
+│   │   └── urgencyPrompt.ts          # Urgency evaluation prompts
 │   └── types/
 │       └── index.ts                  # TypeScript types
 ├── output/                           # Generated conversations
@@ -119,7 +121,7 @@ Each agent has randomly generated traits using beta distributions for natural cl
 
 ### Conversational Dynamics
 - **Agreeableness** - Tendency to agree vs. push back
-- **Formality** - Casual ("yeah, I mean...") to academic
+- **Formality** - Casual and conversational to academic
 - **Focusedness** - Stays on topic vs. goes on tangents
 - **Interruptingness** - How eager to jump in
 
@@ -136,75 +138,95 @@ Before the seminar begins, each agent "reads" the text and forms:
 - **Thesis**: Their main take in one sentence
 - **Burning Point**: Something they really want to say
 - **Text Focus**: A passage or idea they keep returning to
+- **Stuck Point**: Something they keep coming back to even when others move on
+- **Emotional Trigger**: A topic that makes them defensive if challenged
 
 ## Facilitator
 
-The seminar has an AI facilitator that monitors the conversation and intervenes when necessary. The facilitator is conservative by default - most of the time it stays silent.
+The seminar has an AI facilitator that keeps the text alive in the conversation. Rather than policing citations, the facilitator poses substantive questions that make participants return to the text.
+
+### Philosophy
+
+Good facilitation sounds like:
+- "What does the author actually say about [topic they're discussing]?"
+- "There's a moment in the text where [specific thing happens] - how does that fit?"
+- "The author uses the word [X] there - why that word?"
+
+The facilitator has read the text and can bring up specific passages, images, or phrases relevant to the current discussion.
 
 ### When the Facilitator Intervenes
 
-- **Discussion has stagnated** - Same point circled 3+ times
-- **Confusion needs clearing** - Someone made a point others misunderstand
-- **Topic exhausted** - Rich discussion has run its course, time for a new angle
-- **Drifted from text** - Conversation wandered too far
+- **Discussion has become abstract** - A specific textual moment would ground it
+- **Debating interpretations without the words** - Time to look at what's actually written
+- **Topic exhausted** - A new angle into the text could open things up
 
 ### When the Facilitator Stays Silent
 
 - Productive exchange happening (even if heated)
-- Someone just asked a good question - let it breathe
-- Participants building on each other's ideas
+- Someone just cited text - let the group respond
+- Disagreements or friction - that's fine, don't smooth it over
 - Natural pauses - silence is fine
 
 ### Types of Intervention
 
-- **New question** - Opens a fresh angle on the text
-- **Clarification** - Asks a specific participant to elaborate
-- **Redirect to text** - Brings discussion back to the source
-- **Synthesis** - Summarizes and pivots to next topic
+- **Redirect to text** - Pose a substantive question about a specific passage
+- **New question** - Open a new angle on the text
+- **Cite text** - Ask someone to ground their point (used sparingly)
+- **Call on quiet** - Occasionally invite someone in (rare)
 
-The facilitator checks every 4 turns but won't intervene more than once every 6 turns minimum.
+The facilitator checks every 3-4 turns but won't intervene more than once every 5-6 turns minimum.
 
-## Turn Selection Algorithm
+## Turn Selection: Urgency Bidding
 
-Each turn, the orchestrator calculates speaking weights:
+Instead of weighted random selection, each agent evaluates their *urgency* to respond after every turn. This creates more natural turn-taking where people speak when they have something to say.
+
+### How It Works
+
+After each turn, all agents are asked (in parallel, using a fast model):
+- Does this relate to my thesis or burning point?
+- Did someone challenge something I care about?
+- Does this touch my emotional trigger?
+- Was I addressed or mentioned?
+
+Each agent returns a score 0-10. The highest adjusted score speaks next.
+
+### Personality Modifiers
 
 ```
-weight = base
-       × (1 - shyness × 0.8)           # Shy people speak less
-       × (0.7 + interruptingness × 0.6) # Interrupters jump in more
-       × directed_factor                # 5x if addressed, 1.5x if mentioned
-       × cooldown_factor                # 0 if spoke last, 0.3 if second-to-last
-       × random_noise                   # ±30% for variety
+final_score = urgency_score
+            - 2 (if shyness > 0.6)        # Shy people need higher urgency to speak
+            + 1 (if assertiveness > 0.6)  # Assertive people jump in more readily
+            + noise (based on assertiveness) # Less assertive = more variance
+            - 3 (if second-to-last speaker)
+            + 2 (if directly addressed)
 ```
-
-Low agreeableness agents get a 1.3x boost after someone else speaks (they want to respond/disagree).
 
 **Key rules:**
 - Cannot speak twice in a row
-- ~15% base chance of silence (higher after rapid exchanges)
-- Recent over-speakers get penalized
+- If all scores are below 2, silence occurs
+- Directed speech gets a significant boost
 
 ## Sample Output
 
 ```
 [FACILITATOR]: What does the author mean by 'the good life'?
 
-[Eleanor]: I keep coming back to that garden at the end. Like, after
+[Eleanor]: I keep coming back to that garden at the end. After
 everything - the earthquakes, the wars, the Inquisition - they all
-just... settle down and grow vegetables? It feels almost anticlimactic,
-but maybe that's the point?
+just settle down and grow vegetables? It feels almost anticlimactic,
+but maybe that's the point.
 
-[Marcus]: Yeah but isn't that kind of a cop-out? Voltaire shows us all
-this systemic injustice and then his answer is "tend your own garden"?
+[Marcus]: Isn't that a cop-out though? Voltaire shows us all this
+systemic injustice and then his answer is "tend your own garden"?
 What about everyone still suffering?
 
 [Helena]: I don't think he's saying ignore the world's problems. The
-garden isn't withdrawal - it's... I mean, what CAN you actually do?
-The dervish tells them philosophical speculation is useless.
+garden isn't withdrawal - it's about what you can actually do. The
+dervish tells them philosophical speculation is useless.
 
 [A thoughtful pause as participants consider what has been said.]
 
-[Marcus]: Okay but the dervish also literally slams the door in their
+[Marcus]: But the dervish also literally slams the door in their
 faces. I'm not sure we're supposed to take him as the voice of wisdom.
 ```
 
@@ -253,6 +275,11 @@ Instead of using the Anthropic API directly, this project spawns Claude Code CLI
 - First message uses `--session-id` to create the session
 - Subsequent messages use `--resume` to continue the conversation
 - Sessions are isolated - each agent only sees their own history plus updates about what others said
+
+### Model Usage
+
+- **Conversation**: Claude Sonnet for agent responses and facilitator decisions
+- **Urgency evaluation**: Claude Haiku for fast, parallel urgency scoring (all agents evaluated simultaneously)
 
 ## Limitations
 

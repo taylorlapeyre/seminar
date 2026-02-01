@@ -106,12 +106,27 @@ export class Agent {
       type = 'exploratory';
     }
 
-    return {
+    const stance: AgentStance = {
       type,
       thesis: "I'm still forming my thoughts on this",
       burningPoint: "I want to understand what the text is really getting at",
       textFocus: "the overall argument and structure",
     };
+
+    // Add optional fields based on personality
+    if (p.emotionalInvestment > 0.5) {
+      stance.emotionalTrigger = "dismissive attitudes toward the text's main argument";
+    }
+
+    if (p.distractibility > 0.5) {
+      stance.stuckPoint = "something that keeps nagging at me about this";
+    }
+
+    if (p.preparedness < 0.4) {
+      stance.misreading = "I might be oversimplifying part of the argument";
+    }
+
+    return stance;
   }
 
   /**
